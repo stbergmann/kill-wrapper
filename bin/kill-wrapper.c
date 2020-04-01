@@ -20,6 +20,7 @@
 
 #include <assert.h>
 #include <errno.h>
+#include <inttypes.h>
 #include <signal.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -35,7 +36,19 @@ static void handler(int signal) {
     (void) signal;
     pid_t g = group;
     if (g != 0) {
-        assert(g > 1); // `kill(-1, ...)` would have special semantics
+        assert(g > 1);
+            // non-negative as `pstree -al -...` would presumably be invalid, and not 1 as
+            // kill(-1, ...)` would have special semantics
+        //HACK: Neither `snprintf` nor `system` are async-signal-safe, but lets assume the use of
+        // `snprintf` is harmless and the use of signal is fine as no other part of the process can
+        // call `system` when this signal handler is called:
+        char pstree[11 + 39 + 1];
+            // strlen("pstree -al ") + upper bound for non-negative intmax_t + '\0';
+            //HACK: lacking a compile-time constant for `floor(log10(INTMAX_MAX)) + 1`, assume
+            // INTMAX_MAX <= 2^127 - 1 = 170141183460469231731687303715884105727 (i.e., 39 digits)
+        int n = snprintf(pstree, sizeof pstree, "pstree -al %" PRIdMAX, (intmax_t) g);
+        assert(n < sizeof pstree);
+        (void) system(pstree); // ignore failure for any reason (e.g., no pstree in PATH)
         (void) kill(-g, SIGKILL);
             //HACK: ignore failure (and this can legitimately fail if the child has not yet been
             // moved into its own process group, or the process group is already gone)
