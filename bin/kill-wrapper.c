@@ -66,18 +66,22 @@ static void terminate_handler(int signal) {
 }
 
 int main(int argc, char ** argv) {
-    if (argc != 3) {
+    if (argc < 2 || argc > 3) {
         (void) fprintf(
             stderr,
-            "must be called with exactly two arguments, timeout (in seconds) and command\n");
+            "must be called with one or two arguments, command and optional timeout (in\n"
+                "seconds)\n");
         return EXIT_FAILURE;
     }
-    // Let a timeout value of zero denote no timeout:
-    char * end;
-    long timeout = strtol(argv[1], &end, 10);
-    if (*argv[1] == '\0' || *end != '\0' || timeout < 0 || timeout > INT_MAX) {
-        (void) fprintf(stderr, "timeout argument must be a non-negative number of seconds\n");
-        return EXIT_FAILURE;
+    // Let an implicit or explicit timeout value of zero denote no timeout:
+    long timeout = 0;
+    if (argc == 3) {
+        char * end;
+        timeout = strtol(argv[2], &end, 10);
+        if (*argv[2] == '\0' || *end != '\0' || timeout < 0 || timeout > INT_MAX) {
+            (void) fprintf(stderr, "timeout argument must be a non-negative number of seconds\n");
+            return EXIT_FAILURE;
+        }
     }
     struct sigaction sa;
     sigemptyset(&sa.sa_mask);
@@ -156,8 +160,8 @@ int main(int argc, char ** argv) {
         }
         // Do not directly execute in this process, to make sure it keeps ignoring SIGTERM (see
         // above):
-        assert(argv[2] != NULL); // `system(NULL)` would have special semantics
-        int stat = system(argv[2]);
+        assert(argv[1] != NULL); // `system(NULL)` would have special semantics
+        int stat = system(argv[1]);
         if (stat == -1) {
             perror("system");
             return EXIT_FAILURE;
