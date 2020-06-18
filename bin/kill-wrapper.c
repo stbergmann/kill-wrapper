@@ -25,12 +25,43 @@
 #include <limits.h>
 #include <signal.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+static char * command;
+static char * command_tail;
+
+// Allocate the `command` buffer for the `system` call in `terminate` (potentially called in a
+// signal handler, so keep these computatins out of it) executing a program found next to this
+// program:
+static void init_command(char const * argv0) {
+    // Assume that the contents of `argv0` is good enough to construct a pathname that can be passed
+    // to `system` (if not, the call to `system` in `terminate` will just silently fail):
+    char * p = strrchr(argv0, '/');
+    size_t n = p == NULL ? 0 : p + 1 - argv0;
+    // Size of `command` is `n` plus `strlen("tree-info ")` plus upper bound for non-negative
+    // `intmax_t` plus terminating NUL (HACK: lacking a compile-time constant for
+    // `floor(log10(INTMAX_MAX)) + 1`, assume
+    // INTMAX_MAX <= 2^127 - 1 = 170141183460469231731687303715884105727 (i.e., 39 digits):
+    if (n > SIZE_MAX - (10 + 39 + 1)) {
+        (void) fprintf(stderr, "command buffer too large\n");
+        exit(EXIT_FAILURE);
+    }
+    command = malloc(n);
+    if (command == NULL) {
+        perror("malloc");
+        exit(EXIT_FAILURE);
+    }
+    memcpy(command, argv0, n + 10 + 39 + 1);
+    memcpy(command + n, "tree-info ", 10);
+    command_tail = command + n + 10;
+}
 
 static void terminate(pid_t group, int failed) {
     if (group != 0) {
@@ -42,14 +73,9 @@ static void terminate(pid_t group, int failed) {
             // called from `terminate_handler`), but lets assume the use of `snprintf` is harmless
             // and the use of signal is fine as no other part of the process can call `system` when
             // this signal handler is called:
-            char pstree[11 + 39 + 1];
-                // strlen("pstree -al ") + upper bound for non-negative intmax_t + '\0';
-                //HACK: lacking a compile-time constant for `floor(log10(INTMAX_MAX)) + 1`, assume
-                // INTMAX_MAX <= 2^127 - 1 = 170141183460469231731687303715884105727 (i.e., 39
-                // digits)
-            int n = snprintf(pstree, sizeof pstree, "pstree -al %" PRIdMAX, (intmax_t) group);
-            assert(n < sizeof pstree);
-            (void) system(pstree); // ignore failure for any reason (e.g., no pstree in PATH)
+            int n = snprintf(command_tail, 39 + 1, "%" PRIdMAX, (intmax_t) group);
+            assert(n < 39 + 1);
+            (void) system(command); // ignore failure for any reason
         }
         (void) kill(-group, SIGKILL);
             //HACK: ignore failure (and this can legitimately fail if the child has not yet been
@@ -83,6 +109,7 @@ int main(int argc, char ** argv) {
             return EXIT_FAILURE;
         }
     }
+    init_command(argv[0]);
     struct sigaction sa;
     sigemptyset(&sa.sa_mask);
     sa.sa_flags = 0;
