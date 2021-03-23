@@ -32,7 +32,7 @@ while (<IN>) {
 }
 close(IN);
 for my $pid (@pids) {
-    my $cmd = "gdb --batch -ex 'info registers' -ex 'thread apply all backtrace' -p $pid";
+    my $cmd = "gdb --batch -ex 'info registers' -ex 'thread apply all py-bt' -ex 'thread apply all backtrace' -p $pid";
     print("\n$cmd:\n");
     system($cmd);
 }
