@@ -26,6 +26,13 @@ while (<IN>) {
             # Exclude uninteresting processes from the gdb processing below:
             if (!grep(/^\Q$name\E$/, ('kill-wrapper', 'make', 'sh', 'tb_slave_wrappe', 'tee'))) {
                 push(@pids, $pid);
+                for my $link ("/proc/$pid/fd/1", "/proc/$pid/fd/2") {
+                    if (my $file = readlink $link) {
+                        if ($file && $file !~ /^\/dev\//) {
+                            $files{$file} = 1;
+                        }
+                    }
+                }
             }
         }
     }
@@ -33,6 +40,11 @@ while (<IN>) {
 close(IN);
 for my $pid (@pids) {
     my $cmd = "gdb --batch -ex 'info registers' -ex 'thread apply all py-bt' -ex 'thread apply all backtrace' -p $pid";
-    print("\n$cmd:\n");
+    print("\n>>>>>> $cmd:\n");
+    system($cmd);
+}
+foreach my $file (sort(keys(%files))) {
+    my $cmd = "cat $file";
+    print("\n>>>>>> $cmd:\n");
     system($cmd);
 }
