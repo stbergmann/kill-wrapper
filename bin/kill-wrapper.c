@@ -58,7 +58,7 @@ static void init_command(char const * argv0) {
         perror("malloc");
         exit(EXIT_FAILURE);
     }
-    memcpy(command, argv0, n + 10 + 39 + 1);
+    memcpy(command, argv0, n);
     memcpy(command + n, "tree-info ", 10);
     command_tail = command + n + 10;
 }
