@@ -13,6 +13,13 @@
 # tree.
 
 scalar @ARGV == 1 or die "requires exactly one argument";
+
+if ($^O eq 'darwin') {
+
+system("ps -ww -o pid,ppid,pcpu,args -g $ARGV[0]");
+
+} else {
+
 # Ideally we would use pstree 23 -T option to hide individual threads, but TDF machines like tb75
 # only have psmisc-22.20-16.e7.x86_64 for now:
 open(IN, '-|', "pstree -Aalp $ARGV[0]") or die "cannot execute pstree";
@@ -47,4 +54,6 @@ foreach my $file (sort(keys(%files))) {
     my $cmd = "cat $file";
     print("\n>>>>>> $cmd:\n");
     system($cmd);
+}
+
 }
