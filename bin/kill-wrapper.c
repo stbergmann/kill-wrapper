@@ -77,8 +77,8 @@ static void terminate(pid_t group, int failed) {
         if (failed) {
             //HACK: Neither `snprintf` nor `system` are async-signal-safe (when `terminate` is
             // called from `terminate_handler`), but lets assume the use of `snprintf` is harmless
-            // and the use of signal is fine as no other part of the process can call `system` when
-            // this signal handler is called:
+            // and the use of `system` is fine as no other part of the process can call `system`
+            // when this signal handler is called:
             int n = snprintf(command_tail, 39 + 1, "%" PRIdMAX, (intmax_t) group);
             assert(n < 39 + 1);
             (void) system(command); // ignore failure for any reason
