@@ -28,6 +28,8 @@ while (<IN>) {
     if (/^[ |`]*-([^,]+),([0-9]+)( .*)?$/) {
         my $name = $1;
         my $pid = $2;
+        $allpids .= ',' if length($allpids);
+        $allpids .= $pid;
         # Exclude individual threads (see above) from the gdb processing below:
         if ($name !~ /^\{.*\}$/) {
             # Exclude uninteresting processes from the gdb processing below:
@@ -45,6 +47,13 @@ while (<IN>) {
     }
 }
 close(IN);
+# Print per-process CPU utilization, to make it more obvious whether processes are still making
+# progress or are deadlocked; pstree doesn't appear to have an option to print this, and the Linux
+# procps-ng version of ps doesn't appear to have an option to select by process group, so we need to
+# gather allpids (and hope that list doesn't get too long); for the unlikely case that any processes
+# terminated meanwhile and their PIDs already got reused, also print pgid to make any erroneous
+# lines obvious:
+system("ps -o pcpu,pid,pgid,comm k -pcpu,+pid -p $allpids") if length($allpids);
 for my $pid (@pids) {
     my $cmd = "gdb --batch -ex 'info registers' -ex 'thread apply all py-bt' -ex 'thread apply all backtrace' -p $pid";
     print("\n>>>>>> $cmd:\n");
