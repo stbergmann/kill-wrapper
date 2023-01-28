@@ -28,11 +28,11 @@ while (<IN>) {
     if (/^[ |`]*-([^,]+),([0-9]+)( .*)?$/) {
         my $name = $1;
         my $pid = $2;
-        $allpids .= ',' if length($allpids);
-        $allpids .= $pid;
-        # Exclude individual threads (see above) from the gdb processing below:
+        # Exclude individual threads (see above) from the processing below:
         if ($name !~ /^\{.*\}$/) {
-            # Exclude uninteresting processes from the gdb processing below:
+            $allpids .= ',' if length($allpids);
+            $allpids .= $pid;
+            # Exclude uninteresting processes from the processing below:
             if (!grep(/^\Q$name\E$/, ('kill-wrapper', 'make', 'sh', 'tb_slave_wrappe', 'tee'))) {
                 push(@pids, $pid);
                 for my $link ("/proc/$pid/fd/1", "/proc/$pid/fd/2") {
