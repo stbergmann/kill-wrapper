@@ -273,7 +273,7 @@ int main(int argc, char ** argv) {
             goto failure;
         }
     }
-    if (!WIFEXITED(stat) || WEXITSTATUS(stat) != 0) {
+    if (!WIFEXITED(stat)) {
         failed = 1;
     }
     //HACK: There is a race here when we send SIGKILL to the process group (in either
