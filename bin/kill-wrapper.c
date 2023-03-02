@@ -182,11 +182,10 @@ int main(int argc, char ** argv) {
         }
         char buf;
         ssize_t n = read(block_fds[0], &buf, 1);
-        if (n == -1) {
+        if (n != 1) {
             perror("read");
             return EXIT_FAILURE;
         }
-        assert(n == 0);
         if (close(block_fds[0]) == -1) {
             perror("close");
             return EXIT_FAILURE;
@@ -209,14 +208,19 @@ int main(int argc, char ** argv) {
     group = ch;
     // Block the child from spawning further processes until the parent has successfully set up the
     // process group kill facility now:
-    if (close(block_fds[1]) == -1) {
-        perror("close");
+    char buf = 0;
+    if (write(block_fds[1], &buf, 1) != 1) {
+        perror("write");
         (void) kill(ch, SIGKILL); //HACK: ignore failure
         return EXIT_FAILURE;
     }
     int info = 1;
     int status = EXIT_FAILURE;
     if (close(block_fds[0]) == -1) {
+        perror("close");
+        goto failure;
+    }
+    if (close(block_fds[1]) == -1) {
         perror("close");
         goto failure;
     }
