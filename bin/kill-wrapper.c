@@ -84,8 +84,8 @@ static void terminate(pid_t group, int info, int status) {
             (void) system(command); // ignore failure for any reason
         }
         (void) kill(-group, SIGKILL);
-            //HACK: ignore failure (and this can legitimately fail if the child has not yet been
-            // moved into its own process group, or the process group is already gone)
+            //HACK: ignore failure (and this can legitimately fail if the process group is already
+            // gone)
     }
     _Exit(status);
 }
