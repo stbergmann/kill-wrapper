@@ -73,7 +73,7 @@ static void terminate(pid_t group, int info, int status) {
     if (group != 0) {
         assert(group > 1);
             // non-negative as `pstree -al -...` would presumably be invalid, and not 1 as
-            // kill(-1, ...)` would have special semantics
+            // `kill(-1, ...)` would have special semantics
         if (info) {
             //HACK: Neither `snprintf` nor `system` are async-signal-safe (when `terminate` is
             // called from `terminate_handler`), but lets assume the use of `snprintf` is harmless
@@ -167,7 +167,7 @@ int main(int argc, char ** argv) {
             perror("close");
             return EXIT_FAILURE;
         }
-        // For simplicity, we send both the child's stdout and stderr to the parent' stdout:
+        // For simplicity, we send both the child's stdout and stderr to the parent's stdout:
         if (dup2(stdout_fds[1], 1) == -1) {
             perror("dup2");
             return EXIT_FAILURE;
