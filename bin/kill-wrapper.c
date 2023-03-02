@@ -69,12 +69,12 @@ static void init_command() {
     command_tail = command + n + slash + 14;
 }
 
-static void terminate(pid_t group, int failed) {
+static void terminate(pid_t group, int info, int status) {
     if (group != 0) {
         assert(group > 1);
             // non-negative as `pstree -al -...` would presumably be invalid, and not 1 as
             // kill(-1, ...)` would have special semantics
-        if (failed) {
+        if (info) {
             //HACK: Neither `snprintf` nor `system` are async-signal-safe (when `terminate` is
             // called from `terminate_handler`), but lets assume the use of `snprintf` is harmless
             // and the use of `system` is fine as no other part of the process can call `system`
@@ -87,14 +87,14 @@ static void terminate(pid_t group, int failed) {
             //HACK: ignore failure (and this can legitimately fail if the child has not yet been
             // moved into its own process group, or the process group is already gone)
     }
-    _Exit(failed ? EXIT_FAILURE : EXIT_SUCCESS);
+    _Exit(status);
 }
 
 static pid_t volatile group = 0; //HACK: assumes that pid_t fits the sig_atomic_t semantics
 
 static void terminate_handler(int signal) {
     (void) signal;
-    terminate(group, 1);
+    terminate(group, 1, EXIT_FAILURE);
 }
 
 int main(int argc, char ** argv) {
@@ -214,21 +214,19 @@ int main(int argc, char ** argv) {
         (void) kill(ch, SIGKILL); //HACK: ignore failure
         return EXIT_FAILURE;
     }
-    int failed = 0;
+    int info = 1;
+    int status = EXIT_FAILURE;
     if (close(block_fds[0]) == -1) {
         perror("close");
-        failed = 1;
         goto failure;
     }
     if (close(stdout_fds[1]) == -1) {
         perror("close");
-        failed = 1;
         goto failure;
     }
     sa.sa_handler = &terminate_handler;
     if (sigaction(SIGALRM, &sa, NULL) == -1) {
         perror("sigaction");
-        failed = 1;
         goto failure;
     }
     for (;;) {
@@ -239,7 +237,6 @@ int main(int argc, char ** argv) {
         if (n == -1) {
             if (errno != EINTR) {
                 perror("read");
-                failed = 1;
                 goto failure;
             }
             n = 0;
@@ -253,7 +250,6 @@ int main(int argc, char ** argv) {
             if (n2 == -1) {
                 if (errno != EINTR) {
                     perror("write");
-                    failed = 1;
                     goto failure;
                 }
                 n2 = 0;
@@ -269,12 +265,12 @@ int main(int argc, char ** argv) {
     while (waitpid(ch, &stat, 0) == -1) {
         if (errno != EINTR) {
             perror("waitpid");
-            failed = 1;
             goto failure;
         }
     }
-    if (!WIFEXITED(stat)) {
-        failed = 1;
+    if (WIFEXITED(stat)) {
+        info = 0;
+        status = WEXITSTATUS(stat);
     }
     //HACK: There is a race here when we send SIGKILL to the process group (in either
     // `terminate_handler` or below) and its ID has already been reused after we have waited for
@@ -283,7 +279,7 @@ int main(int argc, char ** argv) {
     // group here to ensure no spawned processes (at least those that didn't change process group)
     // survive upon successful execution, either:
 failure:
-    terminate(ch, failed);
+    terminate(ch, info, status);
 }
 
 /* vim:set shiftwidth=4 softtabstop=4 expandtab cinoptions=b1,g0,N-s cinkeys+=0=break: */
