@@ -199,7 +199,7 @@ int main(int argc, char ** argv) {
             perror("system");
             return EXIT_FAILURE;
         }
-        return WIFEXITED(stat) && WEXITSTATUS(stat) == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+        return WIFEXITED(stat) ? WEXITSTATUS(stat) : EXIT_FAILURE;
     }
     if (setpgid(ch, ch) == -1) {
         perror("setpgid");
