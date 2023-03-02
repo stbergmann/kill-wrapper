@@ -83,9 +83,7 @@ static void terminate(pid_t group, int info, int status) {
             assert(n < 39 + 1);
             (void) system(command); // ignore failure for any reason
         }
-        (void) kill(-group, SIGKILL);
-            //HACK: ignore failure (and this can legitimately fail if the process group is already
-            // gone)
+        (void) kill(-group, SIGKILL); //HACK: ignore failure
     }
     _Exit(status);
 }
@@ -265,23 +263,22 @@ int main(int argc, char ** argv) {
         }
     }
     alarm(timeout);
-    int stat;
-    while (waitpid(ch, &stat, 0) == -1) {
+    siginfo_t stat;
+    // Use `WNOWAIT` to avoid the process group ID potentially getting reused before it is used in
+    // the `kill` in `terminate` (and the resulting zombie will automatically be cleaned up when
+    // this process terminates):
+    while (waitid(P_PID, ch, &stat, WEXITED | WNOWAIT) == -1) {
         if (errno != EINTR) {
-            perror("waitpid");
+            perror("waitid");
             goto failure;
         }
     }
-    if (WIFEXITED(stat)) {
+    if (stat.si_code == CLD_EXITED) {
         info = 0;
-        status = WEXITSTATUS(stat);
+        status = stat.si_status;
     }
-    //HACK: There is a race here when we send SIGKILL to the process group (in either
-    // `terminate_handler` or below) and its ID has already been reused after we have waited for
-    // `ch` above.  But we need to kill any leftover processes, so need to live with that race.  And
-    // as we have to live with the race anyway, we can just as well send SIGKILL to the process
-    // group here to ensure no spawned processes (at least those that didn't change process group)
-    // survive upon successful execution, either:
+    // Always send SIGKILL to the process group to ensure no spawned processes (at least those that
+    // didn't change process group) survive even upon successful execution:
 failure:
     terminate(ch, info, status);
 }
