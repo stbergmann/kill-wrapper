@@ -16,7 +16,38 @@ scalar @ARGV == 1 or die "requires exactly one argument";
 
 if ($^O eq 'darwin') {
 
-system("ps -ww -o pid,ppid,pcpu,args -g $ARGV[0]");
+# Approximate pstree on macOS by reading the pid and parent pid of every process,
+# and then traversing that map.
+
+my %p; # Global array of pid info
+open(FD, "ps axo ppid,pid,command|");
+while (<FD>) { # Read lines of output
+  my ($ppid,$pid,$cmd) = ( $_ =~ m/(\S+)\s+(\S+)\s(.*)/ );  # parse ps(1) lines
+  $p{$pid}{cmd} = $cmd;
+  push(@{ $p{$ppid}{kids} }, $pid); # Add our pid to parent's kid
+}
+close(FD);
+
+sub PrintPsTree($$) {    # Print proc lineage
+  my ($pid, $indent) = @_;
+  printf("%s |_ %-8d %s\n", $indent, $pid, $p{$pid}{cmd}); # print
+  foreach my $kpid (sort {$a<=>$b} @{ $p{$pid}{kids} } ) {  # loop thru kids
+    PrintPsTree($kpid, "   $indent");                       # Recurse into kids
+  }
+  # Exclude uninteresting processes from the processing below:
+  my @tokens = split(' ', $p{$pid}{cmd});
+  my $cmd = @tokens[0];
+  if (!grep(/^\Q$cmd\E$/, ('/bin/sh', '/bin/bash', 'kill-wrapper', 'make', 'tb_slave_wrappe', 'tee'))) {
+    push(@pids, $pid);
+  }
+}
+PrintPsTree($ARGV[0], ""); # recurse to print lineage starting with specified PID
+
+# print stacks
+for my $pid (@pids) {
+  my $cmd = "sample $pid 0";
+  system($cmd);
+}
 
 } else {
 
