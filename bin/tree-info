@@ -45,9 +45,9 @@ sub PrintPsTree($$) {    # Print proc lineage
 }
 PrintPsTree($ARGV[0], ""); # recurse to print lineage starting with specified PID
 
-# print stacks
+# print stacks, sample for 10 seconds to get an idea if the process is stuck or not
 for my $pid (@pids) {
-  my $cmd = "sample $pid 0";
+  my $cmd = "sample $pid 10000";
   system($cmd);
 }
 
