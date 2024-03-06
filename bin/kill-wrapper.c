@@ -56,7 +56,7 @@ static void init_command() {
         (void) fprintf(stderr, "command buffer too large\n");
         exit(EXIT_FAILURE);
     }
-    command = malloc(n);
+    command = malloc(n + slash + 14 + 39 + 1);
     if (command == NULL) {
         perror("malloc");
         exit(EXIT_FAILURE);
