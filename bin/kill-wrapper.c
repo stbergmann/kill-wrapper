@@ -40,23 +40,33 @@ static char * command_tail;
 // Allocate the `command` buffer for the `system` call in `terminate` (potentially called in a
 // signal handler, so keep these computatins out of it) executing a program found next to this
 // program:
-static void init_command() {
-    char * p = getenv("LODE_HOME");
+static void init_command(char const * argv0) {
+    char const * p = getenv("LODE_HOME");
+    size_t n;
+    size_t slash;
+    size_t off;
     if (p == NULL) {
-        (void) fprintf(stderr, "LODE_HOME environment variable not set\n");
-        exit(EXIT_FAILURE);
+        // Assume that the contents of `argv0` is good enough to construct a pathname that can be
+        // passed to `system` (if not, the call to `system` in `terminate` will just silently fail):
+        p = argv0;
+        char * p2 = p == NULL ? NULL : strrchr(p, '/');
+        n = p2 == NULL ? 0 : p2 + 1 - p;
+        slash = 0;
+        off = 4; // i.e., the "bin/" prefix of "bin/treeinfo "
+    } else {
+        n = strlen(p);
+        slash = (n != 0 && p[n - 1] != '/' ? 1 : 0);
+        off = 0;
     }
-    size_t n = strlen(p);
-    size_t slash = (n != 0 && p[n - 1] != '/' ? 1 : 0);
-    // Size of `command` is `n` plus `slash` plus `strlen("bin/tree-info ")` plus upper bound for
-    // non-negative `intmax_t` plus terminating NUL (HACK: lacking a compile-time constant for
-    // `floor(log10(INTMAX_MAX)) + 1`, assume
+    // Size of `command` is `n` plus `slash` plus `strlen("bin/tree-info ")` (minus `off`) plus
+    // upper bound for non-negative `intmax_t` plus terminating NUL (HACK: lacking a compile-time
+    // constant for `floor(log10(INTMAX_MAX)) + 1`, assume
     // INTMAX_MAX <= 2^127 - 1 = 170141183460469231731687303715884105727 (i.e., 39 digits):
-    if (n > SIZE_MAX - (slash + 14 + 39 + 1)) {
+    if (n > SIZE_MAX - (slash + (14 - off) + 39 + 1)) {
         (void) fprintf(stderr, "command buffer too large\n");
         exit(EXIT_FAILURE);
     }
-    command = malloc(n + slash + 14 + 39 + 1);
+    command = malloc(n + slash + (14 - off) + 39 + 1);
     if (command == NULL) {
         perror("malloc");
         exit(EXIT_FAILURE);
@@ -65,8 +75,8 @@ static void init_command() {
     if (slash == 1) {
         command[n] = '/';
     }
-    memcpy(command + n + slash, "bin/tree-info ", 14);
-    command_tail = command + n + slash + 14;
+    memcpy(command + n + slash, "bin/tree-info " + off, 14 - off);
+    command_tail = command + n + slash + (14 - off);
 }
 
 static void terminate(pid_t group, int info, int status) {
@@ -113,7 +123,7 @@ int main(int argc, char ** argv) {
             return EXIT_FAILURE;
         }
     }
-    init_command();
+    init_command(argv[0]);
     struct sigaction sa;
     sigemptyset(&sa.sa_mask);
     sa.sa_flags = 0;
