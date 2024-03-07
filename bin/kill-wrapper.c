@@ -75,7 +75,7 @@ static void init_command(char const * argv0) {
     if (slash == 1) {
         command[n] = '/';
     }
-    memcpy(command + n + slash, "bin/tree-info " + off, 14 - off);
+    memcpy(command + n + slash, (char const *)"bin/tree-info " + off, 14 - off);
     command_tail = command + n + slash + (14 - off);
 }
 
