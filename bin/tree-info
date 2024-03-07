@@ -14,7 +14,7 @@
 
 scalar @ARGV == 1 or die "requires exactly one argument";
 
-print("Information about the killed process group:\n");
+print("\n>>>>>> Information about the killed process group:\n");
 
 if ($^O eq 'darwin') {
 
@@ -44,11 +44,14 @@ sub PrintPsTree($$) {    # Print proc lineage
   }
 }
 PrintPsTree($ARGV[0], ""); # recurse to print lineage starting with specified PID
+print("\n<<<<<<\n");
 
 # print stacks, sample for 10 seconds to get an idea if the process is stuck or not
 for my $pid (@pids) {
   my $cmd = "sample $pid 10";
+  print(">>>>>> $cmd:\n");
   system($cmd);
+  print("\n<<<<<<\n");
 }
 
 } else {
@@ -87,15 +90,20 @@ close(IN);
 # terminated meanwhile and their PIDs already got reused, also print pgid to make any erroneous
 # lines obvious:
 system("ps -o pcpu,pid,pgid,comm k -pcpu,+pid -p $allpids") if length($allpids);
+print("\n<<<<<<\n");
 for my $pid (@pids) {
     my $cmd = "gdb --batch -ex 'info registers' -ex 'thread apply all py-bt' -ex 'thread apply all backtrace' -p $pid";
-    print("\n>>>>>> $cmd:\n");
+    print(">>>>>> $cmd:\n");
     system($cmd);
+    print("\n<<<<<<\n");
 }
 foreach my $file (sort(keys(%files))) {
     my $cmd = "cat $file";
-    print("\n>>>>>> $cmd:\n");
+    print(">>>>>> $cmd:\n");
     system($cmd);
+    print("\n<<<<<<\n");
 }
 
 }
+
+print("\n");
