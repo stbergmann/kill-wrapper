@@ -101,8 +101,7 @@ static void terminate(pid_t group, int info, int status) {
 static pid_t volatile group = 0; //HACK: assumes that pid_t fits the sig_atomic_t semantics
 
 static void terminate_handler(int signal) {
-    (void) signal;
-    terminate(group, 1, EXIT_FAILURE);
+    terminate(group, signal != SIGINT, EXIT_FAILURE);
 }
 
 int main(int argc, char ** argv) {
