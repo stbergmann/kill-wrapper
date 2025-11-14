@@ -38,7 +38,7 @@ static char * command;
 static char * command_tail;
 
 // Allocate the `command` buffer for the `system` call in `terminate` (potentially called in a
-// signal handler, so keep these computatins out of it) executing a program found next to this
+// signal handler, so keep these computations out of it) executing a program found next to this
 // program:
 static void init_command(char const * argv0) {
     char const * p = getenv("LODE_HOME");
