@@ -8,9 +8,8 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 #
 
-# Print information about a process tree.  It is called from bin/kill-wrapper.c to print information
-# about hung processes.  It is called with a single argument, the PID at the root of the process
-# tree.
+# Print information about a process group.  It is called from bin/kill-wrapper.c to print
+# information about hung processes.  It is called with a single argument, the process group ID.
 
 scalar @ARGV == 1 or die "requires exactly one argument";
 
@@ -58,24 +57,28 @@ for my $pid (@pids) {
 
 # Ideally we would use pstree 23 -T option to hide individual threads, but TDF machines like tb75
 # only have psmisc-22.20-16.e7.x86_64 for now:
-open(IN, '-|', "pstree -Aalp $ARGV[0]") or die "cannot execute pstree";
+my $cmd = "pstree -Aalp $ARGV[0]";
+print(">>>>>> $cmd:\n");
+system($cmd);
+print("\n<<<<<<\n");
+
+# Include both `comm` (which is just the executable name, like `kill-wrapper`; used for excluding
+# uninteresting processes below) and `args` (which contains the full program name, like
+# `./klll-wrapper`; for information purposes); but the `comm` output can contain spaces, which would
+# confuse the below filtering regex, so that's only best effort:
+$cmd = 'ps -o pgid,pid,ppid,s,pcpu,comm,args k +pid -e';
+print(">>>>>> Filtered $cmd:\n");
+open(IN, '-|', $cmd) or die "cannot execute ps";
 while (<IN>) {
-    print($_);
-    my $name = '{}'; # So "Exclude individual threads..." below will ignore an "unset" $name
-    my $pid;
-    if (/^(?:[ |`]*-)?([^,]+),([0-9]+)( .*)?$/) {
-        $name = $1;
-        $pid = $2;
-    } elsif (/^(?:[ |`]*-)?\(([^,]+),([0-9]+)\)$/) {
-        $name = $1;
-        $pid = $2;
-    }
-    # Exclude individual threads (see above) from the processing below:
-    if ($name !~ /^\{.*\}$/) {
-        $allpids .= ',' if length($allpids);
-        $allpids .= $pid;
+    if (/^ *\Q$ARGV[0]\E +([0-9]+) +[^ ]+ +([^ ]+) +[^ ]+ +([^ ]+)/) {
+        print($_);
+        my $pid = $1;
+        my $state = $2;
+        my $name = $3;
         # Exclude uninteresting processes from the processing below:
-        if (!grep(/^\Q$name\E$/, ('kill-wrapper', 'make', 'sh', 'tb_slave_wrappe', 'tee'))) {
+        if ($state ne 'Z'
+            && !grep(/^\Q$name\E$/, ('kill-wrapper', 'make', 'sh', 'tb_slave_wrappe', 'tee')))
+        {
             push(@pids, $pid);
             for my $link ("/proc/$pid/fd/1", "/proc/$pid/fd/2") {
                 if (my $file = readlink $link) {
@@ -88,13 +91,6 @@ while (<IN>) {
     }
 }
 close(IN);
-# Print per-process CPU utilization, to make it more obvious whether processes are still making
-# progress or are deadlocked; pstree doesn't appear to have an option to print this, and the Linux
-# procps-ng version of ps doesn't appear to have an option to select by process group, so we need to
-# gather allpids (and hope that list doesn't get too long); for the unlikely case that any processes
-# terminated meanwhile and their PIDs already got reused, also print pgid to make any erroneous
-# lines obvious:
-system("ps -o pcpu,pid,pgid,comm k -pcpu,+pid -p $allpids") if length($allpids);
 print("\n<<<<<<\n");
 for my $pid (@pids) {
     my $cmd = "gdb --batch -ex 'info registers' -ex 'thread apply all py-bt' -ex 'thread apply all backtrace' -p $pid";
