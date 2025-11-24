@@ -61,21 +61,26 @@ for my $pid (@pids) {
 open(IN, '-|', "pstree -Aalp $ARGV[0]") or die "cannot execute pstree";
 while (<IN>) {
     print($_);
+    my $name = '{}'; # So "Exclude individual threads..." below will ignore an "unset" $name
+    my $pid;
     if (/^(?:[ |`]*-)?([^,]+),([0-9]+)( .*)?$/) {
-        my $name = $1;
-        my $pid = $2;
-        # Exclude individual threads (see above) from the processing below:
-        if ($name !~ /^\{.*\}$/) {
-            $allpids .= ',' if length($allpids);
-            $allpids .= $pid;
-            # Exclude uninteresting processes from the processing below:
-            if (!grep(/^\Q$name\E$/, ('kill-wrapper', 'make', 'sh', 'tb_slave_wrappe', 'tee'))) {
-                push(@pids, $pid);
-                for my $link ("/proc/$pid/fd/1", "/proc/$pid/fd/2") {
-                    if (my $file = readlink $link) {
-                        if ($file && $file !~ /^\/dev\//) {
-                            $files{$file} = 1;
-                        }
+        $name = $1;
+        $pid = $2;
+    } elsif (/^(?:[ |`]*-)?\(([^,]+),([0-9]+)\)$/) {
+        $name = $1;
+        $pid = $2;
+    }
+    # Exclude individual threads (see above) from the processing below:
+    if ($name !~ /^\{.*\}$/) {
+        $allpids .= ',' if length($allpids);
+        $allpids .= $pid;
+        # Exclude uninteresting processes from the processing below:
+        if (!grep(/^\Q$name\E$/, ('kill-wrapper', 'make', 'sh', 'tb_slave_wrappe', 'tee'))) {
+            push(@pids, $pid);
+            for my $link ("/proc/$pid/fd/1", "/proc/$pid/fd/2") {
+                if (my $file = readlink $link) {
+                    if ($file && $file !~ /^\/dev\//) {
+                        $files{$file} = 1;
                     }
                 }
             }
