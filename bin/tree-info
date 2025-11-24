@@ -61,7 +61,7 @@ for my $pid (@pids) {
 open(IN, '-|', "pstree -Aalp $ARGV[0]") or die "cannot execute pstree";
 while (<IN>) {
     print($_);
-    if (/^[ |`]*-([^,]+),([0-9]+)( .*)?$/) {
+    if (/^(?:[ |`]*-)?([^,]+),([0-9]+)( .*)?$/) {
         my $name = $1;
         my $pid = $2;
         # Exclude individual threads (see above) from the processing below:
