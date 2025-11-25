@@ -18,6 +18,9 @@
 // Jenkins builds killed exactly?" for details.
 //
 // For simplicity, this wrapper expects the command as one argument, which it passes to system(3).
+//
+// The wrapper waits until the process it spawns with system(3) has terminated and until no process
+// has the stdout and stderr pipes that the wrapper passed to the spawned process open for writing.
 
 #include <assert.h>
 #include <errno.h>
