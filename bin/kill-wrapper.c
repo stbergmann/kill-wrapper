@@ -40,7 +40,9 @@
 
 static long timeout = 0;
 static char * command;
-static char * command_tail;
+static char argument[39 + 1];
+    // HACK: lacking a compile-time constant for `floor(log10(INTMAX_MAX)) + 1`, assume
+    // INTMAX_MAX <= 2^127 - 1 = 170141183460469231731687303715884105727 (i.e., 39 digits)
 
 // Allocate the `command` buffer for the execl(3) call in `terminate` (potentially called in a
 // signal handler, so keep these computations out of it) executing a program found next to this
@@ -63,15 +65,13 @@ static void init_command(char const * argv0) {
         slash = (n != 0 && p[n - 1] != '/' ? 1 : 0);
         off = 0;
     }
-    // Size of `command` is `n` plus `slash` plus `strlen("bin/tree-info ")` (minus `off`) plus
-    // upper bound for non-negative `intmax_t` plus terminating NUL (HACK: lacking a compile-time
-    // constant for `floor(log10(INTMAX_MAX)) + 1`, assume
-    // INTMAX_MAX <= 2^127 - 1 = 170141183460469231731687303715884105727 (i.e., 39 digits):
-    if (n > SIZE_MAX - (slash + (14 - off) + 39 + 1)) {
+    // Size of `command` is `n` plus `slash` plus `strlen("bin/tree-info")` (minus `off`) plus
+    // terminating NUL:
+    if (n > SIZE_MAX - (slash + (13 - off) + 1)) {
         (void) fprintf(stderr, "command buffer too large\n");
         exit(EXIT_FAILURE);
     }
-    command = malloc(n + slash + (14 - off) + 39 + 1);
+    command = malloc(n + slash + (13 - off) + 1);
     if (command == NULL) {
         perror("kill-wrapper malloc");
         exit(EXIT_FAILURE);
@@ -80,8 +80,7 @@ static void init_command(char const * argv0) {
     if (slash == 1) {
         command[n] = '/';
     }
-    memcpy(command + n + slash, (char const *)"bin/tree-info " + off, 14 - off);
-    command_tail = command + n + slash + (14 - off);
+    memcpy(command + n + slash, (char const *)"bin/tree-info" + off, (13 - off) + 1);
 }
 
 static void write_err(char const * message) {
@@ -115,7 +114,7 @@ static void terminate(pid_t group, int info, int status) {
                         write_err("kill-wrapper tree-info setpgid failed\n");
                         _Exit(EXIT_FAILURE);
                     }
-                    execl("/bin/sh", "sh", "-c", command, (char *) NULL);
+                    execl(command, command, argument, (char *) NULL);
                     write_err("kill-wrapper tree-info execl failed\n");
                     _Exit(EXIT_FAILURE);
                 }
@@ -254,7 +253,7 @@ int main(int argc, char ** argv) {
         }
         return EXIT_FAILURE;
     }
-    int n = snprintf(command_tail, 39 + 1, "%" PRIdMAX, (intmax_t) ch);
+    int n = snprintf(argument, 39 + 1, "%" PRIdMAX, (intmax_t) ch);
     assert(n < 39 + 1);
     group = ch;
     // Block the child from spawning further processes until the parent has successfully set up the
