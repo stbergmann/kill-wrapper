@@ -57,7 +57,7 @@ static void init_command(char const * argv0) {
         char * p2 = p == NULL ? NULL : strrchr(p, '/');
         n = p2 == NULL ? 0 : p2 + 1 - p;
         slash = 0;
-        off = 4; // i.e., the "bin/" prefix of "bin/treeinfo "
+        off = 4; // i.e., the "bin/" prefix of "bin/tree-info "
     } else {
         n = strlen(p);
         slash = (n != 0 && p[n - 1] != '/' ? 1 : 0);
