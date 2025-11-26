@@ -88,12 +88,9 @@ static void terminate(pid_t group, int info, int status) {
             // non-negative as `pstree -al -...` would presumably be invalid, and not 1 as
             // `kill(-1, ...)` would have special semantics
         if (info) {
-            //HACK: Neither `snprintf` nor `system` are async-signal-safe (when `terminate` is
-            // called from `terminate_handler`), but lets assume the use of `snprintf` is harmless
-            // and the use of `system` is fine as no other part of the process can call `system`
-            // when this signal handler is called:
-            int n = snprintf(command_tail, 39 + 1, "%" PRIdMAX, (intmax_t) group);
-            assert(n < 39 + 1);
+            //HACK: `system` is not async-signal-safe (when `terminate` is called from
+            // `terminate_handler`), but lets assume it is fine as no other part of the process can
+            // call `system` when this signal handler is called:
             (void) system(command); // ignore failure for any reason
         }
         (void) kill(-group, SIGKILL); //HACK: ignore failure
@@ -215,6 +212,8 @@ int main(int argc, char ** argv) {
         (void) kill(ch, SIGKILL); //HACK: ignore failure
         return EXIT_FAILURE;
     }
+    int n = snprintf(command_tail, 39 + 1, "%" PRIdMAX, (intmax_t) ch);
+    assert(n < 39 + 1);
     group = ch;
     // Block the child from spawning further processes until the parent has successfully set up the
     // process group kill facility now:
