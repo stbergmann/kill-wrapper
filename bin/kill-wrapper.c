@@ -73,7 +73,7 @@ static void init_command(char const * argv0) {
     }
     command = malloc(n + slash + (14 - off) + 39 + 1);
     if (command == NULL) {
-        perror("malloc");
+        perror("kill-wrapper malloc");
         exit(EXIT_FAILURE);
     }
     memcpy(command, p, n);
@@ -132,7 +132,9 @@ static void terminate(pid_t group, int info, int status) {
             }
         }
     failure:
-        (void) kill(-group, SIGKILL); //HACK: ignore failure
+        if (kill(-group, SIGKILL) == -1) {
+            write_err("kill-wrapper kill failed\n"); // declare defeat
+        }
     }
     _Exit(status);
 }
@@ -166,26 +168,26 @@ int main(int argc, char ** argv) {
     sa.sa_flags = 0;
     sa.sa_handler = &terminate_handler;
     if (sigaction(SIGINT, &sa, NULL) == -1) { // for killing with ctrl-C
-        perror("sigaction");
+        perror("kill-wrapper sigaction");
         return EXIT_FAILURE;
     }
     if (sigaction(SIGTERM, &sa, NULL) == -1) { // for killing from Jenkins
-        perror("sigaction");
+        perror("kill-wrapper sigaction");
         return EXIT_FAILURE;
     }
     int stdout_fds[2];
     if (pipe(stdout_fds) == -1) {
-        perror("pipe");
+        perror("kill-wrapper pipe");
         return EXIT_FAILURE;
     }
     int block_fds[2];
     if (pipe(block_fds) == -1) {
-        perror("pipe");
+        perror("kill-wrapper pipe");
         return EXIT_FAILURE;
     }
     pid_t ch = fork();
     if (ch == -1) {
-        perror("fork");
+        perror("kill-wrapper fork");
         return EXIT_FAILURE;
     }
     if (ch == 0) { // child
@@ -193,7 +195,7 @@ int main(int argc, char ** argv) {
         // `terminate_handler`), that would be harmless:
         sa.sa_handler = SIG_DFL;
         if (sigaction(SIGINT, &sa, NULL) == -1) {
-            perror("sigaction");
+            perror("kill-wrapper child sigaction");
             return EXIT_FAILURE;
         }
         // Ignore SIGTERM because when Jenkins sends SIGTERM to the parent process (which it
@@ -201,38 +203,38 @@ int main(int argc, char ** argv) {
         // identifies via its ppid):
         sa.sa_handler = SIG_IGN;
         if (sigaction(SIGTERM, &sa, NULL) == -1) {
-            perror("sigaction");
+            perror("kill-wrapper child sigaction");
             return EXIT_FAILURE;
         }
         if (unsetenv("BUILD_ID") == -1) {
-            perror("unsetenv");
+            perror("kill-wrapper child unsetenv");
             return EXIT_FAILURE;
         }
         if (close(stdout_fds[0]) == -1) {
-            perror("close");
+            perror("kill-wrapper child close");
             return EXIT_FAILURE;
         }
         // For simplicity, we send both the child's stdout and stderr to the parent's stdout:
         if (dup2(stdout_fds[1], 1) == -1) {
-            perror("dup2");
+            perror("kill-wrapper child dup2");
             return EXIT_FAILURE;
         }
         if (dup2(stdout_fds[1], 2) == -1) {
-            perror("dup2");
+            perror("kill-wrapper child dup2");
             return EXIT_FAILURE;
         }
         if (close(block_fds[1]) == -1) {
-            perror("close");
+            perror("kill-wrapper child close");
             return EXIT_FAILURE;
         }
         char buf;
         ssize_t n = read(block_fds[0], &buf, 1);
         if (n != 1) {
-            perror("read");
+            perror("kill-wrapper child read");
             return EXIT_FAILURE;
         }
         if (close(block_fds[0]) == -1) {
-            perror("close");
+            perror("kill-wrapper child close");
             return EXIT_FAILURE;
         }
         // Do not directly execute in this process, to make sure it keeps ignoring SIGTERM (see
@@ -240,14 +242,16 @@ int main(int argc, char ** argv) {
         assert(argv[1] != NULL); // `system(NULL)` would have special semantics
         int stat = system(argv[1]);
         if (stat == -1) {
-            perror("system");
+            perror("kill-wrapper child system");
             return EXIT_FAILURE;
         }
         return WIFEXITED(stat) ? WEXITSTATUS(stat) : EXIT_FAILURE;
     }
     if (setpgid(ch, ch) == -1) {
-        perror("setpgid");
-        (void) kill(ch, SIGKILL); //HACK: ignore failure
+        perror("kill-wrapper setpgid");
+        if (kill(ch, SIGKILL) == -1) {
+            perror("kill-wrapper kill"); // declare defeat
+        }
         return EXIT_FAILURE;
     }
     int n = snprintf(command_tail, 39 + 1, "%" PRIdMAX, (intmax_t) ch);
@@ -257,28 +261,30 @@ int main(int argc, char ** argv) {
     // process group kill facility now:
     char buf = 0;
     if (write(block_fds[1], &buf, 1) != 1) {
-        perror("write");
-        (void) kill(ch, SIGKILL); //HACK: ignore failure
+        perror("kill-wrapper write");
+        if (kill(ch, SIGKILL) == -1) {
+            perror("kill-wrapper kill"); // declare defeat
+        }
         return EXIT_FAILURE;
     }
     int info = 1;
     int status = EXIT_FAILURE;
     if (close(block_fds[0]) == -1) {
-        perror("close");
+        perror("kill-wrapper close");
         goto failure;
     }
     if (close(block_fds[1]) == -1) {
-        perror("close");
+        perror("kill-wrapper close");
         goto failure;
     }
     if (close(stdout_fds[1]) == -1) {
-        perror("close");
+        perror("kill-wrapper close");
         goto failure;
     }
     sa.sa_handler = &terminate_handler;
     sa.sa_flags = SA_NODEFER;
     if (sigaction(SIGALRM, &sa, NULL) == -1) {
-        perror("sigaction");
+        perror("kill-wrapper sigaction");
         goto failure;
     }
     for (;;) {
@@ -288,7 +294,7 @@ int main(int argc, char ** argv) {
         alarm(0);
         if (n == -1) {
             if (errno != EINTR) {
-                perror("read");
+                perror("kill-wrapper read");
                 goto failure;
             }
             n = 0;
@@ -301,7 +307,7 @@ int main(int argc, char ** argv) {
             ssize_t n2 = write(1, p, n);
             if (n2 == -1) {
                 if (errno != EINTR) {
-                    perror("write");
+                    perror("kill-wrapper write");
                     goto failure;
                 }
                 n2 = 0;
@@ -319,7 +325,7 @@ int main(int argc, char ** argv) {
     // this process terminates):
     while (waitid(P_PID, ch, &stat, WEXITED | WNOWAIT) == -1) {
         if (errno != EINTR) {
-            perror("waitid");
+            perror("kill-wrapper waitid");
             goto failure;
         }
     }
