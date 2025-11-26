@@ -7,7 +7,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/.
  */
 
-// A C99 wrapper, intended to be run as a Jenkins build step on POSIX systems, which makes sure that
+// A C11 wrapper, intended to be run as a Jenkins build step on POSIX systems, which makes sure that
 // all (indirectly) spawned processes are killed when the build step is aborted, either because
 // Jenkins aborts it or because this wrapper itself notes that there is no stdout/-err output from
 // the given command in a given time-out interval.  (It would fail to kill processes that change
@@ -27,6 +27,7 @@
 #include <inttypes.h>
 #include <limits.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -37,10 +38,11 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+static long timeout = 0;
 static char * command;
 static char * command_tail;
 
-// Allocate the `command` buffer for the `system` call in `terminate` (potentially called in a
+// Allocate the `command` buffer for the execl(3) call in `terminate` (potentially called in a
 // signal handler, so keep these computations out of it) executing a program found next to this
 // program:
 static void init_command(char const * argv0) {
@@ -50,7 +52,7 @@ static void init_command(char const * argv0) {
     size_t off;
     if (p == NULL) {
         // Assume that the contents of `argv0` is good enough to construct a pathname that can be
-        // passed to `system` (if not, the call to `system` in `terminate` will just silently fail):
+        // passed to execl(3):
         p = argv0;
         char * p2 = p == NULL ? NULL : strrchr(p, '/');
         n = p2 == NULL ? 0 : p2 + 1 - p;
@@ -82,17 +84,54 @@ static void init_command(char const * argv0) {
     command_tail = command + n + slash + (14 - off);
 }
 
+static void write_err(char const * message) {
+    (void) write(2, message, strlen(message)); // best effort
+}
+
 static void terminate(pid_t group, int info, int status) {
     if (group != 0) {
         assert(group > 1);
             // non-negative as `pstree -al -...` would presumably be invalid, and not 1 as
             // `kill(-1, ...)` would have special semantics
         if (info) {
-            //HACK: `system` is not async-signal-safe (when `terminate` is called from
-            // `terminate_handler`), but lets assume it is fine as no other part of the process can
-            // call `system` when this signal handler is called:
-            (void) system(command); // ignore failure for any reason
+            static atomic_flag volatile already = ATOMIC_FLAG_INIT;
+            if (!atomic_flag_test_and_set(&already)) {
+                pid_t ch;
+                // `fork` is no longer async-signal-safe in POSIX.1-2024, but the new `_Fork` is:
+#if _POSIX_VERSION >= 202405L
+                ch = _Fork();
+#else
+                ch = fork();
+#endif
+                if (ch == -1) {
+                    write_err("kill-wrapper tree-info _Fork failed\n");
+                    if (status == EXIT_SUCCESS) {
+                        status = EXIT_FAILURE;
+                    }
+                    goto failure;
+                }
+                if (ch == 0) { // child
+                    if (setpgid(0, group) == -1) {
+                        write_err("kill-wrapper tree-info setpgid failed\n");
+                        _Exit(EXIT_FAILURE);
+                    }
+                    execl("/bin/sh", "sh", "-c", command, (char *) NULL);
+                    write_err("kill-wrapper tree-info execl failed\n");
+                    _Exit(EXIT_FAILURE);
+                }
+                alarm(timeout);
+                while (waitpid(ch, NULL, 0) == -1) {
+                    if (errno != EINTR) {
+                        write_err("kill-wrapper tree-info waitid failed\n");
+                        if (status == EXIT_SUCCESS) {
+                            status = EXIT_FAILURE;
+                        }
+                        goto failure;
+                    }
+                }
+            }
         }
+    failure:
         (void) kill(-group, SIGKILL); //HACK: ignore failure
     }
     _Exit(status);
@@ -113,7 +152,6 @@ int main(int argc, char ** argv) {
         return EXIT_FAILURE;
     }
     // Let an implicit or explicit timeout value of zero denote no timeout:
-    long timeout = 0;
     if (argc == 3) {
         char * end;
         timeout = strtol(argv[2], &end, 10);
@@ -238,6 +276,7 @@ int main(int argc, char ** argv) {
         goto failure;
     }
     sa.sa_handler = &terminate_handler;
+    sa.sa_flags = SA_NODEFER;
     if (sigaction(SIGALRM, &sa, NULL) == -1) {
         perror("sigaction");
         goto failure;

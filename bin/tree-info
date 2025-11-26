@@ -70,20 +70,24 @@ $cmd = 'ps -o pgid,pid,ppid,s,pcpu,comm,args k +pid -e';
 print(">>>>>> Filtered $cmd:\n");
 open(IN, '-|', $cmd) or die "cannot execute ps";
 while (<IN>) {
-    if (/^ *\Q$ARGV[0]\E +([0-9]+) +[^ ]+ +([^ ]+) +[^ ]+ +([^ ]+)/) {
-        print($_);
+    if (/^ *\Q$ARGV[0]\E +([0-9]+) +([^ ]+) +([^ ]+) +[^ ]+ +([^ ]+)/) {
         my $pid = $1;
-        my $state = $2;
-        my $name = $3;
-        # Exclude uninteresting processes from the processing below:
-        if ($state ne 'Z'
-            && !grep(/^\Q$name\E$/, ('kill-wrapper', 'make', 'sh', 'tb_slave_wrappe', 'tee')))
-        {
-            push(@pids, $pid);
-            for my $link ("/proc/$pid/fd/1", "/proc/$pid/fd/2") {
-                if (my $file = readlink $link) {
-                    if ($file && $file !~ /^\/dev\//) {
-                        $files{$file} = 1;
+        my $ppid = $2;
+        my $state = $3;
+        my $name = $4;
+        # Exclude this process and the above `ps` process:
+        if ($pid ne $$ && $ppid ne $$) {
+            print($_);
+            # Exclude uninteresting processes from the processing below:
+            if ($state ne 'Z'
+                && !grep(/^\Q$name\E$/, ('kill-wrapper', 'make', 'sh', 'tb_slave_wrappe', 'tee')))
+            {
+                push(@pids, $pid);
+                for my $link ("/proc/$pid/fd/1", "/proc/$pid/fd/2") {
+                    if (my $file = readlink $link) {
+                        if ($file && $file !~ /^\/dev\//) {
+                            $files{$file} = 1;
+                        }
                     }
                 }
             }
