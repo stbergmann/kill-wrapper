@@ -56,7 +56,7 @@ static void init_command(char const * argv0) {
         // Assume that the contents of `argv0` is good enough to construct a pathname that can be
         // passed to execl(3):
         p = argv0;
-        char * p2 = p == NULL ? NULL : strrchr(p, '/');
+        char const * p2 = p == NULL ? NULL : strrchr(p, '/');
         n = p2 == NULL ? 0 : p2 + 1 - p;
         slash = 0;
         off = 4; // i.e., the "bin/" prefix of "bin/tree-info "
