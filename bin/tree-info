@@ -55,11 +55,28 @@ for my $pid (@pids) {
 
 } else {
 
+my @tree_pids;
+
 # Ideally we would use pstree 23 -T option to hide individual threads, but TDF machines like tb75
 # only have psmisc-22.20-16.e7.x86_64 for now:
 my $cmd = "pstree -Aalp $ARGV[0]";
 print(">>>>>> $cmd:\n");
-system($cmd);
+if (open(IN, '-|', $cmd))
+{
+    while (<IN>) {
+        print($_);
+        # Keep track of all the child PIDs so we can show them in the pstree output even if they belong
+        # to a different process group (for example, officehelper.py will make a new process group)
+        if (/^[ |`-]*[\w\.-]+,(\d+)/)
+        {
+            push(@tree_pids, $1);
+        }
+    }
+}
+else
+{
+    print("cannot execute pstree");
+}
 print("\n<<<<<<\n");
 
 # Include both `comm` (which is just the executable name, like `kill-wrapper`; used for excluding
@@ -70,7 +87,9 @@ $cmd = 'ps -o pgid,pid,ppid,s,pcpu,comm,args k +pid -e';
 print(">>>>>> Filtered $cmd:\n");
 open(IN, '-|', $cmd) or die "cannot execute ps";
 while (<IN>) {
-    if (/^ *\Q$ARGV[0]\E +([0-9]+) +([^ ]+) +([^ ]+) +[^ ]+ +([^ ]+)/) {
+    if (/^ *(?<pgid>[0-9]+) +([0-9]+) +([^ ]+) +([^ ]+) +[^ ]+ +([^ ]+)/ &&
+        ($+{pgid} == $ARGV[0] || grep(/^$+{pgid}$/, @tree_pids)))
+    {
         my $pid = $1;
         my $ppid = $2;
         my $state = $3;
