@@ -57,9 +57,7 @@ for my $pid (@pids) {
 
 my @tree_pids;
 
-# Ideally we would use pstree 23 -T option to hide individual threads, but TDF machines like tb75
-# only have psmisc-22.20-16.e7.x86_64 for now:
-my $cmd = "pstree -Aalp $ARGV[0]";
+my $cmd = "pstree -TAalp $ARGV[0]";
 print(">>>>>> $cmd:\n");
 if (open(IN, '-|', $cmd))
 {
