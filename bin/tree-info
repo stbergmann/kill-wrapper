@@ -88,10 +88,10 @@ while (<IN>) {
     if (/^ *(?<pgid>[0-9]+) +([0-9]+) +([^ ]+) +([^ ]+) +[^ ]+ +([^ ]+)/ &&
         ($+{pgid} == $ARGV[0] || grep(/^$+{pgid}$/, @tree_pids)))
     {
-        my $pid = $1;
-        my $ppid = $2;
-        my $state = $3;
-        my $name = $4;
+        my $pid = $2;
+        my $ppid = $3;
+        my $state = $4;
+        my $name = $5;
         # Exclude this process and the above `ps` process:
         if ($pid ne $$ && $ppid ne $$) {
             print($_);
