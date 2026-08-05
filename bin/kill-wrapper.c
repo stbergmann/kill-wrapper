@@ -34,6 +34,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <fcntl.h>
+#include <poll.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -81,6 +83,22 @@ static void init_command(char const * argv0) {
         command[n] = '/';
     }
     memcpy(command + n + slash, (char const *)"bin/tree-info" + off, (13 - off) + 1);
+}
+
+// Insist on blocking semantics for a descriptor we did not create.  We relay
+// the whole build's output through stdout, and if whoever invoked us left it
+// non-blocking, a write can fail with EAGAIN once the reader falls behind.
+// That is backpressure, not an error: a blocking write is precisely what
+// throttles the build to the rate the consumer can absorb.
+static void insist_blocking(int fd) {
+    int fl = fcntl(fd, F_GETFL);
+    if (fl == -1) {
+        perror("kill-wrapper fcntl F_GETFL"); // best effort
+        return;
+    }
+    if ((fl & O_NONBLOCK) != 0 && fcntl(fd, F_SETFL, fl & ~O_NONBLOCK) == -1) {
+        perror("kill-wrapper fcntl F_SETFL"); // best effort
+    }
 }
 
 static void write_err(char const * message) {
@@ -162,6 +180,8 @@ int main(int argc, char ** argv) {
         }
     }
     init_command(argv[0]);
+    insist_blocking(1);
+    insist_blocking(2);
     struct sigaction sa;
     sigemptyset(&sa.sa_mask);
     sa.sa_flags = 0;
@@ -305,11 +325,26 @@ int main(int argc, char ** argv) {
         while (n != 0) {
             ssize_t n2 = write(1, p, n);
             if (n2 == -1) {
-                if (errno != EINTR) {
+                if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                    // Should not happen now that we insist on blocking mode, but
+                    // the flag lives on the shared open file description and so
+                    // can be set behind our back.  Wait for room rather than
+                    // losing output; keep the no-output watchdog armed so a
+                    // reader that never drains is still caught.
+                    struct pollfd pfd;
+                    pfd.fd = 1;
+                    pfd.events = POLLOUT;
+                    pfd.revents = 0;
+                    alarm(timeout);
+                    (void) poll(&pfd, 1, -1);
+                    alarm(0);
+                    n2 = 0;
+                } else if (errno == EINTR) {
+                    n2 = 0;
+                } else {
                     perror("kill-wrapper write");
                     goto failure;
                 }
-                n2 = 0;
             }
             assert(n2 >= 0);
             assert(n2 <= n);
