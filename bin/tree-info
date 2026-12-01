@@ -57,7 +57,8 @@ for my $pid (@pids) {
 
 my @tree_pids;
 
-my $cmd = "pstree -TAalp $ARGV[0]";
+my $hide_threads = system("pstree -T $$ >/dev/null 2>&1") == 0 ? 'T' : '';
+my $cmd = "pstree -${hide_threads}Aalp $ARGV[0]";
 print(">>>>>> $cmd:\n");
 if (open(IN, '-|', $cmd))
 {
