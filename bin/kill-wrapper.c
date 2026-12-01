@@ -223,6 +223,10 @@ int main(int argc, char ** argv) {
             perror("kill-wrapper child dup2");
             return EXIT_FAILURE;
         }
+        if (stdout_fds[1] > 2 && close(stdout_fds[1]) == -1) {
+            perror("kill-wrapper child close");
+            return EXIT_FAILURE;
+        }
         if (close(block_fds[1]) == -1) {
             perror("kill-wrapper child close");
             return EXIT_FAILURE;
