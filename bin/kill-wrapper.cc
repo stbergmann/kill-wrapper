@@ -264,7 +264,7 @@ static bool is_inherited(pid_t pid) { return std::ranges::find(inherited, pid) !
 static_assert(std::atomic<pid_t>::is_always_lock_free);
 static std::atomic<pid_t> group = 0;
 
-static void terminate_handler(int signal) {
+[[noreturn]] static void terminate_handler(int signal) {
     terminate(group, signal != SIGINT, EXIT_FAILURE);
 }
 
