@@ -8,7 +8,7 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 #
 
-# Print information about a process group.  It is called from bin/kill-wrapper.c to print
+# Print information about a process group.  It is called from bin/kill-wrapper.cc to print
 # information about hung processes.  It is called with a single argument, the process group ID.
 
 scalar @ARGV == 1 or die "requires exactly one argument";

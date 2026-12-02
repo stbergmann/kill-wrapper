@@ -7,7 +7,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/.
  */
 
-// A C11 wrapper, intended to be run as a Jenkins build step on POSIX systems, which makes sure that
+// A C++23 wrapper, intended to be run as a Jenkins build step on POSIX systems, which makes sure
+// that
 // all (indirectly) spawned processes are killed when the build step is aborted, either because
 // Jenkins aborts it or because this wrapper itself notes that there is no stdout/-err output from
 // the given command in a given time-out interval.  (It would fail to kill processes that change
@@ -75,7 +76,7 @@ static void init_command(char const * argv0) {
         (void) fprintf(stderr, "command buffer too large\n");
         exit(EXIT_FAILURE);
     }
-    command = malloc(n + slash + (13 - off) + 1);
+    command = static_cast<char *>(malloc(n + slash + (13 - off) + 1));
     if (command == NULL) {
         perror("kill-wrapper malloc");
         exit(EXIT_FAILURE);
