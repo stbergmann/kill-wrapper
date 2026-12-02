@@ -299,7 +299,7 @@ int main(int argc, char ** argv) {
             }
             n = 0;
         } else if (n == 0) {
-            break;;
+            break;
         }
         assert(n >= 0);
         char const * p = buf;
