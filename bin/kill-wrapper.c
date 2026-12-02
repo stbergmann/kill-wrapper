@@ -13,9 +13,12 @@
 // the given command in a given time-out interval.  (It would fail to kill processes that change
 // process group, but the understanding is that no processes spawned during LibreOffice's build do
 // that.)  It reacts to Jenkins' SIGTERM by sending SIGKILL to all processes in the spawned process
-// group while making sure that Jenkins doesn't send SIGTERM to any of those processes.  See
+// group.  Those processes inherit an ignored SIGTERM, so that the SIGTERM that Jenkins also sends
+// to each of them does not end them before that (unless they handle or reset SIGTERM themselves).
+// See
 // <https://lists.freedesktop.org/archives/libreoffice/2020-January/084139.html> "Re: How are
-// Jenkins builds killed exactly?" for details.
+// Jenkins builds killed exactly?" for the background (though its account of how Jenkins finds the
+// processes looks somewhat mistaken).
 //
 // For simplicity, this wrapper expects the command as one argument, which it passes to system(3).
 //
@@ -198,16 +201,11 @@ int main(int argc, char ** argv) {
             perror("kill-wrapper child sigaction");
             return EXIT_FAILURE;
         }
-        // Ignore SIGTERM because when Jenkins sends SIGTERM to the parent process (which it
-        // identified via BUILD_ID), it will also send SIGTERM to any direct child process (which it
-        // identifies via its ppid):
+        // Ignore SIGTERM, which Jenkins sends to every process, but which we only need on the
+        // parent process:
         sa.sa_handler = SIG_IGN;
         if (sigaction(SIGTERM, &sa, NULL) == -1) {
             perror("kill-wrapper child sigaction");
-            return EXIT_FAILURE;
-        }
-        if (unsetenv("BUILD_ID") == -1) {
-            perror("kill-wrapper child unsetenv");
             return EXIT_FAILURE;
         }
         if (close(stdout_fds[0]) == -1) {
