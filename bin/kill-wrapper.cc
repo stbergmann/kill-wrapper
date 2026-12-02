@@ -57,7 +57,7 @@
 #include <sys/prctl.h>
 #endif
 
-static int timeout = 0;
+static unsigned timeout = 0;
 static char const * command;
 static char argument[std::numeric_limits<pid_t>::digits10 + 1 + 1];
 
@@ -302,7 +302,7 @@ int main(int argc, char ** argv) {
     if (argc == 3) {
         auto const last = argv[2] + std::strlen(argv[2]);
         auto const [end, ec] = std::from_chars(argv[2], last, timeout);
-        if (ec != std::errc() || end != last || timeout < 0) {
+        if (ec != std::errc() || end != last) {
             std::cerr << "timeout argument must be a non-negative number of seconds\n";
             return EXIT_FAILURE;
         }
