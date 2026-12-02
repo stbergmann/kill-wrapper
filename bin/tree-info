@@ -80,7 +80,7 @@ print("\n<<<<<<\n");
 
 # Include both `comm` (which is just the executable name, like `kill-wrapper`; used for excluding
 # uninteresting processes below) and `args` (which contains the full program name, like
-# `./klll-wrapper`; for information purposes); but the `comm` output can contain spaces, which would
+# `./kill-wrapper`; for information purposes); but the `comm` output can contain spaces, which would
 # confuse the below filtering regex, so that's only best effort:
 $cmd = 'ps -o pgid,pid,ppid,s,pcpu,comm,args k +pid -e';
 print(">>>>>> Filtered $cmd:\n");
