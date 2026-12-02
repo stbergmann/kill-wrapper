@@ -26,80 +26,69 @@
 // The wrapper waits until the process it spawns with system(3) has terminated and until no process
 // has the stdout and stderr pipes that the wrapper passed to the spawned process open for writing.
 
-#include <assert.h>
-#include <errno.h>
-#include <inttypes.h>
-#include <limits.h>
-#include <signal.h>
-#include <stdatomic.h>
-#include <stddef.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
+#include <atomic>
+#include <cassert>
+#include <cerrno>
+#include <charconv>
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <iterator>
+#include <limits>
+#include <string>
+#include <system_error>
+#include <utility>
 
 #include <poll.h>
+#include <signal.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
-static long timeout = 0;
-static char * command;
-static char argument[39 + 1];
-    // HACK: lacking a compile-time constant for `floor(log10(INTMAX_MAX)) + 1`, assume
-    // INTMAX_MAX <= 2^127 - 1 = 170141183460469231731687303715884105727 (i.e., 39 digits)
+static int timeout = 0;
+static char const * command;
+static char argument[std::numeric_limits<pid_t>::digits10 + 1 + 1];
 
 // Allocate the `command` buffer for the execl(3) call in `terminate` (potentially called in a
 // signal handler, so keep these computations out of it) executing a program found next to this
 // program:
 static void init_command(char const * argv0) {
-    char const * p = getenv("LODE_HOME");
-    size_t n;
-    size_t slash;
-    size_t off;
-    if (p == NULL) {
+    auto const p = std::getenv("LODE_HOME");
+    std::string path;
+    if (p == nullptr) {
         // Assume that the contents of `argv0` is good enough to construct a pathname that can be
         // passed to execl(3):
-        p = argv0;
-        char const * p2 = p == NULL ? NULL : strrchr(p, '/');
-        n = p2 == NULL ? 0 : p2 + 1 - p;
-        slash = 0;
-        off = 4; // i.e., the "bin/" prefix of "bin/tree-info "
+        auto const p2 = argv0 == nullptr ? nullptr : std::strrchr(argv0, '/');
+        if (p2 != nullptr) {
+            path.assign(argv0, p2 + 1);
+        }
+        path += "tree-info";
     } else {
-        n = strlen(p);
-        slash = (n != 0 && p[n - 1] != '/' ? 1 : 0);
-        off = 0;
+        path = p;
+        if (!path.empty() && path.back() != '/') {
+            path += '/';
+        }
+        path += "bin/tree-info";
     }
-    // Size of `command` is `n` plus `slash` plus `strlen("bin/tree-info")` (minus `off`) plus
-    // terminating NUL:
-    if (n > SIZE_MAX - (slash + (13 - off) + 1)) {
-        (void) fprintf(stderr, "command buffer too large\n");
-        exit(EXIT_FAILURE);
-    }
-    command = static_cast<char *>(malloc(n + slash + (13 - off) + 1));
-    if (command == NULL) {
-        perror("kill-wrapper malloc");
-        exit(EXIT_FAILURE);
-    }
-    memcpy(command, p, n);
-    if (slash == 1) {
-        command[n] = '/';
-    }
-    memcpy(command + n + slash, (char const *)"bin/tree-info" + off, (13 - off) + 1);
+    // Leak the string (as `terminate` can still read `command` in a signal handler while exit(3)
+    // runs the static destructors):
+    command = (new std::string(std::move(path)))->c_str();
 }
 
 static void write_err(char const * message) {
-    (void) write(2, message, strlen(message)); // best effort
+    (void) write(2, message, std::strlen(message)); // best effort
 }
 
-static void terminate(pid_t group, int info, int status) {
+[[noreturn]] static void terminate(pid_t group, bool info, int status) {
     if (group != 0) {
         assert(group > 1);
             // non-negative as `pstree -al -...` would presumably be invalid, and not 1 as
             // `kill(-1, ...)` would have special semantics
         if (info) {
-            static atomic_flag volatile already = ATOMIC_FLAG_INIT;
-            if (!atomic_flag_test_and_set(&already)) {
+            static std::atomic_flag already;
+            if (!already.test_and_set()) {
                 pid_t ch;
                 // `fork` is no longer async-signal-safe in POSIX.1-2024, but the new `_Fork` is:
 #if _POSIX_VERSION >= 202405L
@@ -117,14 +106,14 @@ static void terminate(pid_t group, int info, int status) {
                 if (ch == 0) { // child
                     if (setpgid(0, group) == -1) {
                         write_err("kill-wrapper tree-info setpgid failed\n");
-                        _Exit(EXIT_FAILURE);
+                        std::_Exit(EXIT_FAILURE);
                     }
-                    execl(command, command, argument, (char *) NULL);
+                    execl(command, command, argument, nullptr);
                     write_err("kill-wrapper tree-info execl failed\n");
-                    _Exit(EXIT_FAILURE);
+                    std::_Exit(EXIT_FAILURE);
                 }
                 alarm(timeout);
-                while (waitpid(ch, NULL, 0) == -1) {
+                while (waitpid(ch, nullptr, 0) == -1) {
                     if (errno != EINTR) {
                         write_err("kill-wrapper tree-info waitid failed\n");
                         if (status == EXIT_SUCCESS) {
@@ -140,10 +129,11 @@ static void terminate(pid_t group, int info, int status) {
             write_err("kill-wrapper kill failed\n"); // declare defeat
         }
     }
-    _Exit(status);
+    std::_Exit(status);
 }
 
-static pid_t volatile group = 0; //HACK: assumes that pid_t fits the sig_atomic_t semantics
+static_assert(std::atomic<pid_t>::is_always_lock_free);
+static std::atomic<pid_t> group = 0;
 
 static void terminate_handler(int signal) {
     terminate(group, signal != SIGINT, EXIT_FAILURE);
@@ -151,18 +141,17 @@ static void terminate_handler(int signal) {
 
 int main(int argc, char ** argv) {
     if (argc < 2 || argc > 3) {
-        (void) fprintf(
-            stderr,
-            "must be called with one or two arguments, command and optional timeout (in\n"
-                "seconds)\n");
+        std::cerr
+            << "must be called with one or two arguments, command and optional timeout (in\n"
+               "seconds)\n";
         return EXIT_FAILURE;
     }
     // Let an implicit or explicit timeout value of zero denote no timeout:
     if (argc == 3) {
-        char * end;
-        timeout = strtol(argv[2], &end, 10);
-        if (*argv[2] == '\0' || *end != '\0' || timeout < 0 || timeout > INT_MAX) {
-            (void) fprintf(stderr, "timeout argument must be a non-negative number of seconds\n");
+        auto const last = argv[2] + std::strlen(argv[2]);
+        auto const [end, ec] = std::from_chars(argv[2], last, timeout);
+        if (ec != std::errc() || end != last || timeout < 0) {
+            std::cerr << "timeout argument must be a non-negative number of seconds\n";
             return EXIT_FAILURE;
         }
     }
@@ -171,123 +160,124 @@ int main(int argc, char ** argv) {
     sigemptyset(&sa.sa_mask);
     sa.sa_flags = 0;
     sa.sa_handler = &terminate_handler;
-    if (sigaction(SIGINT, &sa, NULL) == -1) { // for killing with ctrl-C
-        perror("kill-wrapper sigaction");
+    if (sigaction(SIGINT, &sa, nullptr) == -1) { // for killing with ctrl-C
+        std::perror("kill-wrapper sigaction");
         return EXIT_FAILURE;
     }
-    if (sigaction(SIGTERM, &sa, NULL) == -1) { // for killing from Jenkins
-        perror("kill-wrapper sigaction");
+    if (sigaction(SIGTERM, &sa, nullptr) == -1) { // for killing from Jenkins
+        std::perror("kill-wrapper sigaction");
         return EXIT_FAILURE;
     }
     int stdout_fds[2];
     if (pipe(stdout_fds) == -1) {
-        perror("kill-wrapper pipe");
+        std::perror("kill-wrapper pipe");
         return EXIT_FAILURE;
     }
     int block_fds[2];
     if (pipe(block_fds) == -1) {
-        perror("kill-wrapper pipe");
+        std::perror("kill-wrapper pipe");
         return EXIT_FAILURE;
     }
     pid_t ch = fork();
     if (ch == -1) {
-        perror("kill-wrapper fork");
+        std::perror("kill-wrapper fork");
         return EXIT_FAILURE;
     }
     if (ch == 0) { // child
         // If the child receives SIGINT or SIGTERM before they are set here (and thus calls
         // `terminate_handler`), that would be harmless:
         sa.sa_handler = SIG_DFL;
-        if (sigaction(SIGINT, &sa, NULL) == -1) {
-            perror("kill-wrapper child sigaction");
+        if (sigaction(SIGINT, &sa, nullptr) == -1) {
+            std::perror("kill-wrapper child sigaction");
             return EXIT_FAILURE;
         }
         // Ignore SIGTERM, which Jenkins sends to every process, but which we only need on the
         // parent process:
         sa.sa_handler = SIG_IGN;
-        if (sigaction(SIGTERM, &sa, NULL) == -1) {
-            perror("kill-wrapper child sigaction");
+        if (sigaction(SIGTERM, &sa, nullptr) == -1) {
+            std::perror("kill-wrapper child sigaction");
             return EXIT_FAILURE;
         }
         if (close(stdout_fds[0]) == -1) {
-            perror("kill-wrapper child close");
+            std::perror("kill-wrapper child close");
             return EXIT_FAILURE;
         }
         // For simplicity, we send both the child's stdout and stderr to the parent's stdout:
         if (dup2(stdout_fds[1], 1) == -1) {
-            perror("kill-wrapper child dup2");
+            std::perror("kill-wrapper child dup2");
             return EXIT_FAILURE;
         }
         if (dup2(stdout_fds[1], 2) == -1) {
-            perror("kill-wrapper child dup2");
+            std::perror("kill-wrapper child dup2");
             return EXIT_FAILURE;
         }
         if (stdout_fds[1] > 2 && close(stdout_fds[1]) == -1) {
-            perror("kill-wrapper child close");
+            std::perror("kill-wrapper child close");
             return EXIT_FAILURE;
         }
         if (close(block_fds[1]) == -1) {
-            perror("kill-wrapper child close");
+            std::perror("kill-wrapper child close");
             return EXIT_FAILURE;
         }
         char buf;
-        ssize_t n = read(block_fds[0], &buf, 1);
+        auto const n = read(block_fds[0], &buf, 1);
         if (n != 1) {
-            perror("kill-wrapper child read");
+            std::perror("kill-wrapper child read");
             return EXIT_FAILURE;
         }
         if (close(block_fds[0]) == -1) {
-            perror("kill-wrapper child close");
+            std::perror("kill-wrapper child close");
             return EXIT_FAILURE;
         }
         // Do not directly execute in this process, to make sure it keeps ignoring SIGTERM (see
         // above):
-        assert(argv[1] != NULL); // `system(NULL)` would have special semantics
-        int stat = system(argv[1]);
+        assert(argv[1] != nullptr); // `std::system(nullptr)` would have special semantics
+        auto const stat = std::system(argv[1]);
         if (stat == -1) {
-            perror("kill-wrapper child system");
+            std::perror("kill-wrapper child system");
             return EXIT_FAILURE;
         }
         return WIFEXITED(stat) ? WEXITSTATUS(stat) : EXIT_FAILURE;
     }
     if (setpgid(ch, ch) == -1) {
-        perror("kill-wrapper setpgid");
+        std::perror("kill-wrapper setpgid");
         if (kill(ch, SIGKILL) == -1) {
-            perror("kill-wrapper kill"); // declare defeat
+            std::perror("kill-wrapper kill"); // declare defeat
         }
         return EXIT_FAILURE;
     }
-    int n = snprintf(argument, 39 + 1, "%" PRIdMAX, (intmax_t) ch);
-    assert(n < 39 + 1);
+    auto const [end, ec] = std::to_chars(argument, argument + std::size(argument) - 1, ch);
+    assert(ec == std::errc());
+    *end = '\0';
     group = ch;
     // Block the child from spawning further processes until the parent has successfully set up the
     // process group kill facility now:
     char buf = 0;
     if (write(block_fds[1], &buf, 1) != 1) {
-        perror("kill-wrapper write");
+        std::perror("kill-wrapper write");
         if (kill(ch, SIGKILL) == -1) {
-            perror("kill-wrapper kill"); // declare defeat
+            std::perror("kill-wrapper kill"); // declare defeat
         }
         return EXIT_FAILURE;
     }
-    int info = 1;
+    bool info = true;
     int status = EXIT_FAILURE;
     if (close(block_fds[0]) == -1) {
-        perror("kill-wrapper close");
+        std::perror("kill-wrapper close");
         goto failure;
     }
     if (close(block_fds[1]) == -1) {
-        perror("kill-wrapper close");
+        std::perror("kill-wrapper close");
         goto failure;
     }
     if (close(stdout_fds[1]) == -1) {
-        perror("kill-wrapper close");
+        std::perror("kill-wrapper close");
         goto failure;
     }
     sa.sa_handler = &terminate_handler;
     sa.sa_flags = SA_NODEFER;
-    if (sigaction(SIGALRM, &sa, NULL) == -1) {
-        perror("kill-wrapper sigaction");
+    if (sigaction(SIGALRM, &sa, nullptr) == -1) {
+        std::perror("kill-wrapper sigaction");
         goto failure;
     }
     for (;;) {
@@ -297,7 +287,7 @@ int main(int argc, char ** argv) {
         alarm(0);
         if (n == -1) {
             if (errno != EINTR) {
-                perror("kill-wrapper read");
+                std::perror("kill-wrapper read");
                 goto failure;
             }
             n = 0;
@@ -314,7 +304,7 @@ int main(int argc, char ** argv) {
                     // can be set behind our back.  Wait for room rather than
                     // losing output; keep the no-output watchdog armed so a
                     // reader that never drains is still caught.
-                    struct pollfd pfd;
+                    pollfd pfd;
                     pfd.fd = 1;
                     pfd.events = POLLOUT;
                     pfd.revents = 0;
@@ -325,7 +315,7 @@ int main(int argc, char ** argv) {
                 } else if (errno == EINTR) {
                     n2 = 0;
                 } else {
-                    perror("kill-wrapper write");
+                    std::perror("kill-wrapper write");
                     goto failure;
                 }
             }
@@ -342,12 +332,12 @@ int main(int argc, char ** argv) {
     // this process terminates):
     while (waitid(P_PID, ch, &stat, WEXITED | WNOWAIT) == -1) {
         if (errno != EINTR) {
-            perror("kill-wrapper waitid");
+            std::perror("kill-wrapper waitid");
             goto failure;
         }
     }
     if (stat.si_code == CLD_EXITED) {
-        info = 0;
+        info = false;
         status = stat.si_status;
     }
     // Always send SIGKILL to the process group to ensure no spawned processes (at least those that
