@@ -205,7 +205,20 @@ static bool is_inherited(pid_t pid) { return std::ranges::find(inherited, pid) !
         }
     failure:
         if (kill(-group, SIGKILL) == -1) {
-            write_err("kill-wrapper kill failed\n"); // declare defeat
+            bool zombie = false;
+#if defined __APPLE__
+            // On macOS, kill fails with EPERM when the process group holds nothing but zombies, as
+            // when its leader has exited and is kept as a zombie:
+            if (errno == EPERM) {
+                siginfo_t stat;
+                stat.si_pid = 0;
+                zombie = waitid(P_PID, group, &stat, WEXITED | WNOHANG | WNOWAIT) == 0
+                    && stat.si_pid == group;
+            }
+#endif
+            if (!zombie) {
+                write_err("kill-wrapper kill failed\n"); // declare defeat
+            }
         }
 #if defined __linux__
         // Keep further signals from ending the loop below early, or from making a nested terminate
